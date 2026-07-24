@@ -144,6 +144,22 @@ dmypy.json
 # VS Code
 .vscode/
 
+# Android / Android Studio
+*.iml
+.gradle/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.aar
+*.jks
+*.keystore
+app/release/
+app/debug/
+
 # Training data and datasets
 training_data/
 datasets/
