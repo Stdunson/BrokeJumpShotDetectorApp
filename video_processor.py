@@ -8,10 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 class VideoProcessor:
-    def __init__(self, video_path, output_dir, smooth_window=5):
+    def __init__(self, video_path, output_dir, smooth_window=5, classifier=None):
         self.video_path = video_path
         self.base_output_dir = Path(output_dir)
-        self.classifier = PoseClassifier()
+        self.classifier = classifier or PoseClassifier()
         self.smooth_window = smooth_window  # frames for smoothing confidences
         self.frames = []  # will hold per-frame dicts
         
@@ -72,7 +72,6 @@ class VideoProcessor:
                 "timestamp": frame_idx / fps,
                 "phase_raw": phase,        # e.g., "Shot pocket", "Set point", ...
                 "phase_conf": float(conf), # 0.0-1.0
-                "frame": frame,
                 "landmarks": None          # will fill below if available
             }
 
@@ -109,6 +108,27 @@ class VideoProcessor:
         # compute normalization and velocities next
         self._compute_normalized_metrics()
         return self.frames
+
+    def read_frames(self, frame_indices):
+        indices = sorted(set(frame_indices))
+        if not indices:
+            return {}
+
+        cap = cv2.VideoCapture(self.video_path)
+        if not cap.isOpened():
+            raise ValueError(f"Cannot open video: {self.video_path}")
+
+        frames = {}
+        try:
+            for frame_idx in indices:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+                ret, frame = cap.read()
+                if ret:
+                    frames[frame_idx] = frame
+        finally:
+            cap.release()
+
+        return frames
 
     # Stage 2: normalization & velocities
     def _compute_normalized_metrics(self):
@@ -276,7 +296,6 @@ class VideoProcessor:
                 "vel_y": rec.get("vel_wrist_y", 0.0),
                 "vel_x": rec.get("vel_wrist_x", 0.0),
                 "pose_delta": rec.get("pose_delta", 0.0),
-                "frame": rec["frame"]
             }
 
             # bucket by raw label (we allow off-labels, but prefer matching labels)
@@ -509,32 +528,37 @@ class VideoProcessor:
         kind, data = sequence
         saved_paths = []
         if kind == "triplet":
-            seq = data
-            for label in ["pocket", "set", "ft"]:
-                cand = seq[label]
+            selected = [(label, data[label]) for label in ["pocket", "set", "ft"]]
+        elif kind == "pair":
+            _, payload = data
+            selected = [(label, candidate) for label, candidate in payload.items() if label != "score"]
+        else:
+            selected = [("single", data["single"])]
+
+        frames = self.read_frames(candidate["frame_idx"] for _, candidate in selected)
+
+        if kind == "triplet":
+            for label, cand in selected:
                 conf = cand["conf"]
                 fname = f"{label}_{cand['frame_idx']}_conf{conf:.2f}.jpg"
                 path = self.session_dir / fname
-                cv2.imwrite(str(path), cand["frame"])
+                cv2.imwrite(str(path), frames[cand["frame_idx"]])
                 saved_paths.append(path)
-            print(f"[save_sequence_frames] Saved triplet. Score: {seq['score']:.2f}")
+            print(f"[save_sequence_frames] Saved triplet. Score: {data['score']:.2f}")
         elif kind == "pair":
             pair_type, payload = data
-            for label, cand in payload.items():
-                if label == "score":
-                    continue
+            for label, cand in selected:
                 conf = cand["conf"]
                 fname = f"{label}_{cand['frame_idx']}_conf{conf:.2f}.jpg"
                 path = self.session_dir / fname
-                cv2.imwrite(str(path), cand["frame"])
+                cv2.imwrite(str(path), frames[cand["frame_idx"]])
                 saved_paths.append(path)
             print(f"[save_sequence_frames] Saved pair ({pair_type}). Score: {payload['score']:.2f}")
         elif kind == "single":
-            payload = data
-            cand = payload["single"]
+            _, cand = selected[0]
             fname = f"single_{cand['frame_idx']}_conf{cand['conf']:.2f}.jpg"
             path = self.session_dir / fname
-            cv2.imwrite(str(path), cand["frame"])
+            cv2.imwrite(str(path), frames[cand["frame_idx"]])
             saved_paths.append(path)
             print(f"[save_sequence_frames] Saved single. Conf: {cand['conf']:.2f}")
 

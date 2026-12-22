@@ -8,6 +8,8 @@ SwiftUI frontend, swiftdata for persistence
 ## Backend
 FastAPI backend, incorporates many scripts, including all scripts in backend, video_processor, and pose_classifier, as well as a model from MLmodels directory
 
+Video analysis runs in a short-lived subprocess so its model and native-library memory is reclaimed when the analysis finishes. Each server instance runs one analysis at a time and allows one additional request to wait; further requests receive HTTP 503 with a `Retry-After` header. The model is loaded separately for each analysis.
+
 ### Request
 POST \analyze
 

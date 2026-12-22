@@ -21,6 +21,9 @@ class PoseClassifier:
         results = self.pose.process(image_rgb)
         return results
 
+    def close(self):
+        self.pose.close()
+
     def calculate_angle(self, a, b, c):
         """Calculate the angle between three points"""
         a = np.array([a.x, a.y])
